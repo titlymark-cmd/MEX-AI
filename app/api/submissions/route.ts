@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isMexAuthorized } from "@/lib/mex-auth";
-import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   if (!isMexAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { data, error } = await supabaseAdmin.from("mex_submissions")
+  const { data, error } = await getSupabaseAdmin().from("mex_submissions")
     .select("*").order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "Could not load submissions" }, { status: 500 });
   return NextResponse.json({ submissions: data });
@@ -31,13 +31,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Minimum interval is one second" }, { status: 400 });
     }
     const dueAt = automatic ? new Date(Date.now() + Math.ceil(interval / 1000)).toISOString() : null;
-    const { data, error } = await supabaseAdmin.from("mex_submissions").insert({
+    const db = getSupabaseAdmin();
+    const { data, error } = await db.from("mex_submissions").insert({
       external_user_id: externalUserId ?? null, payload, mode,
       interval_us: automatic ? interval : null,
       authorized: automatic, status: automatic ? "scheduled" : "pending_approval", due_at: dueAt,
     }).select("*").single();
     if (error) throw error;
-    await supabaseAdmin.from("mex_activity_logs").insert({
+    await db.from("mex_activity_logs").insert({
       submission_id: data.id,
       event: automatic ? "submission_scheduled" : "approval_required",
       details: { mode, intervalUs: automatic ? interval : null },
