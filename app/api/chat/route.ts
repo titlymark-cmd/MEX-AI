@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { NextRequest, NextResponse } from "next/server";
 import { isMexAuthorized } from "@/lib/mex-auth";
-import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
 
@@ -15,22 +15,23 @@ export async function POST(request: NextRequest) {
     if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json({ error: "AI provider is not configured" }, { status: 503 });
     }
+    const db = getSupabaseAdmin();
 
     let conversation = null;
     if (conversationId) {
-      const { data, error } = await supabaseAdmin.from("mex_conversations")
+      const { data, error } = await db.from("mex_conversations")
         .select("id").eq("id", conversationId).maybeSingle();
       if (error) throw error;
       if (!data) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
       conversation = data;
     } else {
-      const { data, error } = await supabaseAdmin.from("mex_conversations")
+      const { data, error } = await db.from("mex_conversations")
         .insert({ external_user_id: externalUserId ?? null }).select("id").single();
       if (error) throw error;
       conversation = data;
     }
 
-    const { data: history, error: historyError } = await supabaseAdmin.from("mex_messages")
+    const { data: history, error: historyError } = await db.from("mex_messages")
       .select("role, content").eq("conversation_id", conversation.id)
       .order("created_at", { ascending: true }).limit(20);
     if (historyError) throw historyError;
@@ -46,16 +47,15 @@ export async function POST(request: NextRequest) {
     });
     const answer = completion.choices[0]?.message?.content ?? "I could not generate a response.";
 
-    const { error: userSaveError } = await supabaseAdmin.from("mex_messages")
+    const { error: userSaveError } = await db.from("mex_messages")
       .insert({ conversation_id: conversation.id, role: "user", content: message.trim() });
     if (userSaveError) throw userSaveError;
-    const { error: assistantSaveError } = await supabaseAdmin.from("mex_messages")
+    const { error: assistantSaveError } = await db.from("mex_messages")
       .insert({ conversation_id: conversation.id, role: "assistant", content: answer });
     if (assistantSaveError) throw assistantSaveError;
 
-    await supabaseAdmin.from("mex_conversations")
+    await db.from("mex_conversations")
       .update({ updated_at: new Date().toISOString() }).eq("id", conversation.id);
-
     return NextResponse.json({ conversationId: conversation.id, answer });
   } catch (error) {
     console.error("MEX chat error:", error);
