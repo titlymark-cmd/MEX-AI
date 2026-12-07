@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isMexAuthorized } from "@/lib/mex-auth";
-import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
 
@@ -15,14 +15,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const update = action === "approve"
     ? { status: "submitted", authorized: true, approved_at: now, submitted_at: now, updated_at: now }
     : { status: "cancelled", updated_at: now };
-  let query = supabaseAdmin.from("mex_submissions").update(update).eq("id", id);
+  let query = getSupabaseAdmin().from("mex_submissions").update(update).eq("id", id);
   query = action === "approve"
     ? query.eq("status", "pending_approval")
     : query.in("status", ["pending_approval", "scheduled"]);
   const { data, error } = await query.select("*").maybeSingle();
   if (error) return NextResponse.json({ error: "Could not update submission" }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Submission is not in an eligible state" }, { status: 409 });
-  await supabaseAdmin.from("mex_activity_logs").insert({
+  await getSupabaseAdmin().from("mex_activity_logs").insert({
     submission_id: id,
     event: action === "approve" ? "approved_and_recorded" : "cancelled",
     details: {},
